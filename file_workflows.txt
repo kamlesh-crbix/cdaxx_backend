@@ -1,0 +1,191 @@
+Project workflow summary — file by file
+
+1) CdaxVideoApplication.java
+- Purpose: Application entry point. Starts Spring Boot context and auto-configures components.
+- Flow: Spring Boot -> component scan -> controllers/services/repositories instantiated -> application runs HTTP server.
+
+----- Config/
+2) JacksonHibernateConfig.java
+- Purpose: Configure Jackson ObjectMapper with Hibernate and JavaTime modules.
+- Flow: Bean registered -> used for JSON (de)serialization across controllers/responses.
+
+3) JwtAuthenticationEntryPoint.java
+- Purpose: Handles unauthorized responses for JWT-authenticated endpoints.
+- Flow: Security filter detects missing/invalid token -> AuthenticationEntryPoint.commence() -> returns 401 JSON.
+
+4) JWTProperties.java
+- Purpose: Binds JWT properties from application.properties (secret, expiration, issuer).
+- Flow: Loaded at startup -> injected into JwtTokenUtil and SecurityConfig.
+
+5) JwtRequestFilter.java
+- Purpose: Per-request filter that extracts and validates JWT tokens and sets SecurityContext.
+- Flow: HTTP request -> filter extracts token -> JwtTokenUtil validates -> load user details -> set Authentication in SecurityContext -> request proceeds.
+
+6) JwtSecretGenerator.java
+- Purpose: Utility to generate a Base64 secret key for JWT signing (CLI-like main class).
+- Flow: Run locally when you need a new secret -> copy value to application properties.
+
+7) JwtTokenUtil.java
+- Purpose: Create/parse/validate JWT tokens, extract username and claims.
+- Flow: Services/Controllers call for token generation on login -> JwtRequestFilter uses it to validate tokens.
+
+8) SecurityConfig.java
+- Purpose: Spring Security configuration: authentication manager, password encoder, CORS, and filter chain.
+- Flow: Configures permitted endpoints, attaches JwtRequestFilter and AuthenticationEntryPoint, defines stateless session policy.
+
+----- Controller/
+9) AuthController.java
+- Purpose: Login, register, profile updates, token issuance, password resets and related auth endpoints.
+- Flow: Receive auth requests -> call AuthService -> on success generate JWT via JwtTokenUtil -> return response.
+
+10) CertificateController.java
+- Purpose: (Commented out) Certificate CRUD and generation endpoints.
+- Flow: When enabled, receives certificate-related requests -> calls CertificateService -> returns PDF/metadata.
+
+11) CourseController.java
+- Purpose: Course browsing, module/video details, search, purchase, progress endpoints.
+- Flow: Requests -> CourseService for data retrieval/updates -> returns CourseResponseDTO/VideoResponseDTO/ModuleResponseDTO.
+
+12) DashboardController.java
+- Purpose: Aggregate data for user dashboard (recommended courses, stats).
+- Flow: Uses CourseService to fetch courses and build DashboardDTO -> returns to client.
+
+13) DebugController.java
+- Purpose: (Commented out) Internal debug/test endpoints for local checks.
+- Flow: When enabled, used to inspect runtime state or reproduce issues.
+
+14) FavoriteCourseController.java
+- Purpose: Add/remove/list favorite courses for a user.
+- Flow: Endpoint -> FavoriteCourseService -> persist FavoriteCourse entity -> return FavoriteDTO list or status.
+
+15) PublicController.java
+- Purpose: Public, unauthenticated endpoints (e.g., module assessments).
+- Flow: Public GET requests -> CourseService for data -> returns entities like Assessment.
+
+16) ShoppingCartController.java
+- Purpose: Manage shopping cart items and view cart summary.
+- Flow: Requests -> ShoppingCartService -> returns CartItemDTO/CartSummaryDTO -> used by frontend checkout flow.
+
+17) SubscriptionController.java
+- Purpose: Manage subscriptions and subscription-based access.
+- Flow: Authenticated endpoints -> SubscriptionService -> update user access, billing, return status.
+
+18) UserController.java
+- Purpose: User profile retrieval and updates.
+- Flow: Calls UserRepository/UserService -> returns UserDTO.
+
+19) VideoController.java
+- Purpose: Video progress, completion, streaming metadata endpoints.
+- Flow: Receives progress updates (VideoCompletionRequestDTO) -> VideoService updates UserVideoProgress -> returns VideoProgressDTO/HTTP status.
+
+----- DTO/
+General: DTOs map Entities to API-friendly JSON payloads and shield internal model changes.
+20) AddressDTO.java — Address payload used in checkout and profiles.
+21) CartItemDTO.java — Cart item view including price and discount fields.
+22) CartSummaryDTO.java — Aggregated cart totals and discounts.
+23) CheckoutRequestDTO.java — Checkout request with courses, payment method, coupon.
+24) CheckoutResponseDTO.java — Result of checkout, order id and payment status.
+25) CourseResponseDTO.java — Full course JSON view with modules and videos.
+26) DashboardDTO.java — Dashboard aggregates (counts + course list).
+27) FavoriteDTO.java — Favorite course presentation for UI.
+28) ModuleResponseDTO.java — Module view with video list and lock state.
+29) StreakDayDTO / StreakDTO / StreakSummaryDTO — Streak tracking views for user engagement.
+30) UserDTO.java — Public user profile DTO returned to clients.
+31) VideoCompletionRequestDTO.java — Request to mark a video completed.
+32) VideoProgressDetailDTO.java — Per-video progress record included in streak/day views.
+33) VideoProgressDTO.java — Compact progress object for updates and responses.
+34) VideoResponseDTO.java — Video metadata for playback and preview flags.
+
+----- Entity/
+General: Entities map to DB tables via JPA/Hibernate and are persisted by Repositories.
+35) Assessment.java — Assessment entity containing questions and marks.
+36) Certificate.java — Certificates table and metadata, built when users complete courses.
+37) CertificateTemplate.java — Templates for certificate generation.
+38) Course.java — Course entity: metadata, thumbnail, price, modules list.
+39) FavoriteCourse.java — Join table mapping user to favorited course (unique constraint enforced).
+40) Module.java — Course module with list of videos, duration and lock flags.
+41) Question.java — Question entity for assessments.
+42) ShoppingCartItem.java — Cart item linking user to course; unique per user-course.
+43) User.java — User account entity with profile, roles, password hash, and relations.
+44) UserAssessmentProgress.java — Tracks a user's progress on an assessment.
+
+----- Repository/Service (where present)
+General: Repositories (interfaces) provide DB access; Services contain business logic and orchestration.
+45) *Repository interfaces* (e.g., CourseRepository, UserRepository, UserVideoProgressRepository)
+- Purpose: JPA repository methods for CRUD and custom queries.
+- Flow: Services call repositories to fetch/persist entities.
+
+46) *Service classes* (e.g., AuthService, CourseService, VideoService, ShoppingCartService, FavoriteCourseService, SubscriptionService)
+- Purpose: Implement use-cases (login/register, purchase logic, progress tracking, recommendations).
+- Flow: Controllers invoke Services -> Services coordinate Repositories, external integrations (payment, email), token utilities -> return DTOs.
+
+----- Resources
+47) application.properties
+- Purpose: Environment configuration (DB, JWT properties, ports).
+- Flow: Spring loads at startup -> used by Beans like JWTProperties and DataSource.
+
+----- Typical request flow (end-to-end)
+1. Client sends HTTP request -> hits Controller endpoint.
+2. Security filters (JwtRequestFilter) validate token -> populate SecurityContext.
+3. Controller validates input and calls appropriate Service.
+4. Service executes business logic: read/write via Repositories, call JwtTokenUtil, generate DTOs.
+5. Controller returns DTOs -> Jackson (configured by JacksonHibernateConfig) serializes response.
+6. Client receives JSON response.
+
+----- Notes & next steps
+- Many controllers contain commented/debug code; enable only as needed.
+- For precise sequence diagrams per endpoint, I can generate per-controller workflows on request.
+
+Generated file: file_workflows.txt
+Location: project root (same folder as pom.xml)
+
+End of summary.
+
+----- Beginner-friendly quickstart (added)
+
+Quick goal: get the app running locally and understand the basics as a beginner.
+
+1) Very short project overview
+- Main app: CdaxVideoApplication starts the server and loads configuration.
+- Controllers: handle HTTP endpoints (REST API).
+- Services: business logic called by controllers.
+- Repositories: interface with the database using JPA/Hibernate.
+
+2) How Spring Boot basics work (plain English)
+- Spring Boot auto-configures common pieces (web server, DB connection, JSON).
+- Annotated classes like `@RestController`, `@Service`, `@Repository` tell Spring what each class does.
+- Dependency injection (autowiring) gives classes the objects they need automatically.
+
+3) Run the project locally (Windows)
+- From project root, build with the included Maven wrapper:
+```powershell
+.\mvnw.cmd clean package
+```
+- Run the produced JAR (after successful build):
+```powershell
+java -jar target\*.jar
+```
+- Or open the project in IntelliJ/Eclipse, import as a Maven project, then run `CdaxVideoApplication` main.
+
+4) Minimal configuration to check before running
+- Open `src/main/resources/application.properties` and confirm:
+	- Database settings (`spring.datasource.url`, `username`, `password`) if using an external DB.
+	- JWT secret/expiration values referenced by `JWTProperties`/`JwtTokenUtil`.
+	- `server.port` (defaults to 8080 if not set).
+- If you don't have a DB right now, ask me and I will show how to enable H2 in-memory DB for easy local testing.
+
+5) First things to try once app is running
+- Visit `http://localhost:8080/` or an API route like `http://localhost:8080/api/public` (check `PublicController`).
+- Use Postman or curl to call endpoints; check controller classes to find routes.
+
+6) Quick troubleshooting
+- Build errors: run `.\mvnw.cmd -e clean package` to see full error messages.
+- Port in use: change `server.port` in `application.properties`.
+- DB connection errors: verify URL, user, and password; consider H2 for local tests.
+
+7) Next steps I can do for you (pick one)
+- Add an H2 in-memory DB config so the app runs without an external database.
+- Create an example `application.properties` file with placeholders and comments.
+- Run a build here and report results or fix build errors.
+
+----- end of beginner-friendly quickstart
